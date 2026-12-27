@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'feature/**']
   pull_request:
     branches: [main, dev]
 
@@ -33,6 +33,41 @@ jobs:
         run: bash tests/test_c4walker.sh
       - name: Exercise the example in dry-run mode
         run: bash example/run_example.sh
+
+  real-tools:
+    name: real tools on synthetic data
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      # Nextflow needs Java 17-26; the conda environment may hold a newer one.
+      - name: Set up Java for Nextflow
+        id: java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@v2
+      - name: Install the toolchain of environment.yml
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          cache-environment: true
+      - name: Engine, all assays and library types
+        run: |
+          export PHANTOMPEAK_RSCRIPT="$(command -v run_spp.R)"
+          bash tests/test_real_tools.sh
+      - name: Nextflow route
+        env:
+          NXF_JAVA_HOME: ${{ steps.java.outputs.path }}
+        run: bash tests/test_nextflow.sh
+      - name: Bundled example, real run
+        run: |
+          bash example/run_example.sh
+          test -s example/results/summary/dashboard.html
 
   nf-stub:
     name: nextflow -stub

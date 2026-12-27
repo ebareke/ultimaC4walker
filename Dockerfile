@@ -7,8 +7,8 @@
 # preseq, deepTools, phantompeakqualtools, MultiQC), so one container runs the
 # complete FASTQ -> peaks/QC workflow for ChIP-seq / CUT&RUN / CUT&Tag / ATAC.
 #
-#   docker build -t ultimac4walker:1.0.0 .
-#   docker run --rm -v "$PWD":/data ultimac4walker:1.0.0 \
+#   docker build -t ultimac4walker:1.1.0 .
+#   docker run --rm -v "$PWD":/data ultimac4walker:1.1.0 \
 #       run -c /data/config.yaml -s /data/samples.tsv
 #
 # ---------------------------------------------------------------------------
@@ -19,7 +19,7 @@ LABEL org.opencontainers.image.title="ultimaC4walker" \
       org.opencontainers.image.source="https://github.com/ebareke/ultimaC4walker" \
       org.opencontainers.image.url="https://ebareke.github.io/ultimaC4walker/" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="1.0.0"
+      org.opencontainers.image.version="1.1.0"
 
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 USER root

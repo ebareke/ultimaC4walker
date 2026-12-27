@@ -7,12 +7,12 @@
 #   make example     generate + run the synthetic example
 #   make lint        shellcheck the tool (if shellcheck is installed)
 
-VERSION  := 1.0.0
+VERSION  := 1.1.0
 IMAGE    := ultimac4walker
 TAG      := $(VERSION)
 SHELL    := /bin/bash
 
-.PHONY: help test lint docker apptainer example clean
+.PHONY: help test test-real lint docker apptainer example clean
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) 2>/dev/null \
@@ -22,9 +22,13 @@ help:
 test: ## Run the dry-run test suite
 	bash tests/test_c4walker.sh
 
+test-real: ## Run the real tools on synthetic data (needs the conda environment)
+	bash tests/test_real_tools.sh
+	bash tests/test_nextflow.sh
+
 lint: ## shellcheck the tool and libraries
 	@command -v shellcheck >/dev/null 2>&1 \
-	  && shellcheck -x bin/c4walker lib/*.sh tests/*.sh \
+	  && shellcheck -x bin/c4walker lib/*.sh tests/*.sh example/run_example.sh \
 	  || echo "shellcheck not installed; skipping"
 
 docker: ## Build the Docker image

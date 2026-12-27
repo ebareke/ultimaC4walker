@@ -15,18 +15,27 @@ threads: 16
 
 # ---- Reference / genome resources -----------------------------------------
 bwa_index: /ref/hg38/bwa/hg38              # bwa index prefix
+# bwa_opts: "-k 15 -T 15"                  # replaces the automatic short-read (<50 bp) options
 genome_size: hs                            # MACS2 gsize: hs|mm|ce|dm or e.g. 2.7e9
 mito_chr: chrM                             # mitochondrial contig (empty = keep)
 chroms_keep_list: ""                       # optional file, one chrom per line
 blacklist_bed: /ref/hg38/blacklist/hg38-blacklist.v2.bed
+tss_bed: ""                                # BED6 of TSSs; enables TSS enrichment
 
 # ---- Filtering ------------------------------------------------------------
 min_mapq: 30
-remove_duplicates: 1                       # 1 = remove, 0 = keep
+remove_duplicates: 1                       # 1 = remove, 0 = keep (marked)
+keep_intermediates: 0                      # 1 = keep the filtered BAM from before duplicate removal
 
-# ---- MACS2 ----------------------------------------------------------------
+# ---- MACS -----------------------------------------------------------------
 macs2_qval: 0.01                           # narrow-peak q-value
 macs2_broad_qval: 0.1                      # broad-mark cutoff
+macs_bdg: 1                                # 0 = no bedGraph files
+atac_peak_input: cutsites                  # paired-end ATAC: cutsites | fragments
+cuttag_peak_input: fragments               # paired-end CUT&Tag: fragments | cutsites
+se_extsize: 200                            # single-end ChIP/CUT&RUN, if MACS finds no model
+# The shift options act on single-end data and on cutsites input; MACS ignores
+# them for paired-end fragments, so they are not passed there.
 shift_extend_cutrun: ""
 shift_extend_cuttag: "--nomodel --shift -75 --extsize 150"
 shift_extend_atac:   "--nomodel --shift -100 --extsize 200"
@@ -34,7 +43,7 @@ shift_extend_atac:   "--nomodel --shift -100 --extsize 200"
 # ---- Coverage tracks (deepTools) ------------------------------------------
 bigwig_norm: RPKM                          # RPKM|CPM|BPM|RPGC|None
 bigwig_binsize: 25
-bigwig_extend: 150
+bigwig_extend: 150                         # single-end read extension; paired-end uses fragments
 
 # ---- Tool paths (or leave as bare names to use PATH) ----------------------
 bwa: bwa

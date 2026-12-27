@@ -6,19 +6,19 @@
 #   apptainer build c4walker.sif containers/c4walker.def
 #
 #   # (b) From a locally-built Docker image, no registry needed:
-#   docker build -t ultimac4walker:1.0.0 .
-#   apptainer build c4walker.sif docker-daemon://ultimac4walker:1.0.0
+#   docker build -t ultimac4walker:1.1.0 .
+#   apptainer build c4walker.sif docker-daemon://ultimac4walker:1.1.0
 #
 # The resulting .sif bundles c4walker plus bwa, samtools, bedtools, MACS2,
 # FastQC, Picard, preseq, deepTools, phantompeakqualtools and MultiQC, so it
 # runs the entire FASTQ -> peaks/QC pipeline on an HPC cluster without Docker.
 
 Bootstrap: docker
-From: ghcr.io/ebareke/ultimac4walker:1.0.0
+From: ghcr.io/ebareke/ultimac4walker:1.1.0
 
 %labels
     Author        Eric Bareke, Ethan M., Conrad B.
-    Version       1.0.0
+    Version       1.1.0
     Description   Chromatin-profiling workflow (ChIP-seq, CUT&RUN, CUT&Tag, ATAC-seq)
     Homepage      https://ebareke.github.io/ultimaC4walker/
 

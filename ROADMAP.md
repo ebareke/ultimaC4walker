@@ -19,7 +19,7 @@ and user feedback dictate.
 - **Alternative aligners** (Bowtie2) selectable per run.
 - **Fragment-size–aware ATAC sub-tracks** (nucleosome-free / mono / di) split by
   insert size.
-- **TSS enrichment & FRiP gates** that flag samples failing ENCODE-style QC
+- **QC gates** (TSS enrichment, FRiP) that flag samples failing ENCODE-style QC
   thresholds in the MultiQC summary.
 - **Genome-resource helper** to fetch/build BWA indexes and ENCODE blacklists
   for common assemblies.
@@ -31,4 +31,4 @@ and user feedback dictate.
 
 - Bundling or redistributing reference genomes / annotations / blacklists.
 - Acting as a general-purpose aligner or peak-caller — alignment is delegated to
-  BWA and peak calling to MACS2.
+  BWA and peak calling to MACS3.

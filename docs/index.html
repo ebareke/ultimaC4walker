@@ -89,12 +89,12 @@
     and a full QC report in one command, for four chromatin assays. A single
     portable Bash engine (<code>c4walker</code>) drives three run modes —
     standalone, container, and Nextflow — from the same code path, so they all
-    execute identical commands.</p>
+    execute the same commands.</p>
     <div class="grid">
-      <div class="card"><h3>Four assays</h3><p>ChIP-seq, CUT&amp;RUN, CUT&amp;Tag, ATAC — each with the right MACS2 strategy.</p></div>
-      <div class="card"><h3>FASTQ → results</h3><p>FastQC → BWA → filter → dedup → MACS2 → bigWig → FRiP → MultiQC.</p></div>
+      <div class="card"><h3>Four assays</h3><p>ChIP-seq, CUT&amp;RUN, CUT&amp;Tag, ATAC — each with its own MACS strategy.</p></div>
+      <div class="card"><h3>FASTQ → results</h3><p>FastQC → BWA → filter → dedup → MACS3 → bigWig → FRiP → MultiQC, summary table and dashboard.</p></div>
       <div class="card"><h3>Local &amp; HPC</h3><p><code>local</code>, <code>slurm</code>, <code>pbs</code> from one config.</p></div>
-      <div class="card"><h3>Tool-free dry-run</h3><p><code>--dry-run</code> prints every command; CI-verified on a bare runner.</p></div>
+      <div class="card"><h3>Tool-free dry-run</h3><p><code>--dry-run</code> prints every command. CI also runs the real tools on synthetic data.</p></div>
     </div>
   </section>
 
@@ -105,8 +105,8 @@
 cd ultimaC4walker
 ./bin/c4walker run -c config/config.yaml -s config/samples.tsv --dry-run</code></pre>
     <h3>Container</h3>
-    <pre><code>docker build -t ultimac4walker:1.0.0 .
-docker run --rm -v "$PWD":/data ultimac4walker:1.0.0 \
+    <pre><code>docker build -t ultimac4walker:1.1.0 .
+docker run --rm -v "$PWD":/data ultimac4walker:1.1.0 \
     run -c /data/config/config.container.yaml -s /data/config/samples.tsv</code></pre>
     <h3>Nextflow</h3>
     <pre><code>nextflow run nextflow/main.nf \
@@ -116,14 +116,14 @@ docker run --rm -v "$PWD":/data ultimac4walker:1.0.0 \
   <section>
     <h2>Per-assay behaviour</h2>
     <table>
-      <tr><th>Assay</th><th>MACS2 mode</th><th>Control</th><th>Tn5 shift</th></tr>
-      <tr><td><code>CHIPSEQ</code></td><td>narrow / broad</td><td>input</td><td>—</td></tr>
-      <tr><td><code>CUTRUN</code></td><td>narrow / broad</td><td>IgG</td><td>—</td></tr>
-      <tr><td><code>CUTTAG</code></td><td>narrow / broad</td><td>IgG</td><td>−75 / 150</td></tr>
-      <tr><td><code>ATAC</code></td><td>narrow / broad</td><td>never</td><td>−100 / 200</td></tr>
+      <tr><th>Assay</th><th>Control</th><th>Paired-end MACS input</th><th>Single-end shift / extension</th></tr>
+      <tr><td><code>CHIPSEQ</code></td><td>input</td><td>fragments</td><td>MACS model</td></tr>
+      <tr><td><code>CUTRUN</code></td><td>IgG</td><td>fragments</td><td>MACS model</td></tr>
+      <tr><td><code>CUTTAG</code></td><td>IgG</td><td>fragments</td><td>−75 / 150</td></tr>
+      <tr><td><code>ATAC</code></td><td>never</td><td>cut sites (−100 / 200)</td><td>−100 / 200</td></tr>
     </table>
-    <p>Repressive marks (H3K27me3, H3K9me3, H3K36me3, H4K20me) switch MACS2 to
-    <code>--broad</code> automatically; paired-end uses <code>-f BAMPE</code>.</p>
+    <p>Broad histone marks (H3K27me3, H3K9me1/2/3, H3K36me2/3, H3K79me2/3, H3K4me1,
+    H4K20me) switch MACS to <code>--broad</code> automatically.</p>
   </section>
 
   <section>

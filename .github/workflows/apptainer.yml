@@ -4,7 +4,7 @@ name: Apptainer image (HPC)
 # straight from the local Docker daemon (so it does NOT depend on a published
 # GHCR/Docker Hub image existing), smoke-tests it, and optionally publishes the
 # SIF to GHCR as an OCI artifact (oras://). Pre-seed an HPC cache from GHCR, e.g.:
-#   apptainer pull oras://ghcr.io/ebareke/ultimac4walker-apptainer:1.0.0
+#   apptainer pull oras://ghcr.io/ebareke/ultimac4walker-apptainer:1.1.0
 #
 # Safety: only static values + the built-in GITHUB_TOKEN are referenced; no
 # untrusted event input reaches a shell.
@@ -24,8 +24,8 @@ permissions:
 env:
   APPTAINER_VERSION: '1.3.6'
   SIF_NAME: ultimac4walker
-  SIF_TAG: '1.0.0'
-  LOCAL_IMAGE: ultimac4walker:1.0.0
+  SIF_TAG: '1.1.0'
+  LOCAL_IMAGE: ultimac4walker:1.1.0
 
 jobs:
   build-sif:

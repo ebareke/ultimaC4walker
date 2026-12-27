@@ -2,7 +2,7 @@
 
 A self-contained demonstration of ultimaC4walker on a tiny synthetic genome
 with two samples — a **CUT&Tag** (H3K4me3) and an **ATAC-seq** library — whose
-reads are enriched over defined "peak" windows so MACS2 has real signal to
+reads are enriched over defined "peak" windows so MACS has real signal to
 call.
 
 ## 1. Standalone tool
@@ -18,17 +18,17 @@ It will:
 2. build a BWA index of the synthetic reference;
 3. run `c4walker run` on both samples.
 
-If `bwa` / `macs2` are not installed, the script automatically switches to
+If a required tool is not installed, the script automatically switches to
 `--dry-run` (prints every command without executing) so the example still
 works. For a real run with no local installs, use the container:
 
 ```bash
-docker run --rm -v "$PWD":/data ultimac4walker:1.0.0 \
+docker run --rm -v "$PWD":/data ultimac4walker:1.1.0 \
     run -c /data/example/data/config.yaml -s /data/example/data/samples.tsv
 ```
 
 Expected real-run result: a `*_peaks.narrowPeak` / `*_peaks.broadPeak` over
-each enriched window, plus per-sample FRiP and a MultiQC report.
+each enriched window, plus per-sample FRiP, a MultiQC report and `summary/dashboard.html`.
 
 ## 2. FASTQ → peaks (Nextflow)
 

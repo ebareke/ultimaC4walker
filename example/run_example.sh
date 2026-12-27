@@ -7,15 +7,15 @@
 # 2. Builds a BWA index of the synthetic reference.
 # 3. Runs c4walker on both samples.
 #
-# If the bioinformatics tools (bwa, macs2, ...) are not installed it falls
+# If the bioinformatics tools (bwa, macs3, ...) are not installed it falls
 # back to `--dry-run`, which prints every command without executing it, so the
 # example always demonstrates the orchestration. For the real run, use the
 # container, which bundles every tool:
 #
-#   docker run --rm -v "$PWD":/data ultimac4walker:1.0.0 \
+#   docker run --rm -v "$PWD":/data ultimac4walker:1.1.0 \
 #       run -c /data/example/data/config.yaml -s /data/example/data/samples.tsv
 #
-# Requirements (real run): bwa, samtools, macs2, fastqc, python3.
+# Requirements (real run): bwa, samtools, bedtools, macs3 (or macs2), fastqc, python3.
 
 set -euo pipefail
 
@@ -28,9 +28,13 @@ echo ">> [1/3] Generating synthetic dataset"
 python3 "$HERE/scripts/make_synthetic.py"
 
 # Decide whether we can do a real run.
-DRY=""
-if ! command -v bwa >/dev/null 2>&1 || ! command -v macs2 >/dev/null 2>&1; then
-  echo ">> bwa/macs2 not found — running in --dry-run mode."
+DRY=""; MISSING=""
+for tool in bwa samtools bedtools fastqc; do
+  command -v "$tool" >/dev/null 2>&1 || MISSING="$MISSING $tool"
+done
+command -v macs3 >/dev/null 2>&1 || command -v macs2 >/dev/null 2>&1 || MISSING="$MISSING macs3"
+if [ -n "$MISSING" ]; then
+  echo ">> not found:$MISSING — running in --dry-run mode."
   echo ">> (use the container for a real end-to-end run; see header)"
   DRY="--dry-run"
 fi
@@ -67,6 +71,7 @@ if [ -z "$DRY" ]; then
   echo "   peaks/atac_rep1/atac_rep1_peaks.narrowPeak"
   echo "   qc/*/*.frip.txt"
   echo "   multiqc/multiqc_report.html"
+  echo "   summary/dashboard.html"
 else
   echo ">> Dry-run complete — every command was printed above, nothing executed."
 fi
