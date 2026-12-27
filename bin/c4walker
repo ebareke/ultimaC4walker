@@ -4,19 +4,21 @@
 #
 # Ready-to-run processing & QC workflow for the four chromatin-profiling
 # assays: ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq. Takes FASTQ to filtered
-# BAMs, MACS2 peaks, bigWig tracks, a full QC suite and a MultiQC report,
-# locally or on SLURM / PBS clusters.
+# BAMs, MACS peaks, bigWig tracks, a full QC suite, a MultiQC report and a
+# summary dashboard, locally or on SLURM / PBS clusters.
 #
 #   c4walker run -c config.yaml -s samples.tsv
 #   c4walker run -c config.yaml -s samples.tsv --dry-run
+#   c4walker run -c config.yaml -s samples.tsv --resume
 #   c4walker run -c config.yaml -s samples.tsv --run-single SAMPLE_ID
+#   c4walker report -c config.yaml -s samples.tsv
 #
 # See USAGE.md for the full reference. Authors: Eric Bareke, Ethan M.,
 # Conrad B. — MIT licensed.
 # ===========================================================================
 set -euo pipefail
 
-C4_VERSION="1.0.0"
+C4_VERSION="1.1.0"
 
 # --- resolve our own location so lib/ is found whether run in-tree or installed
 _src="${BASH_SOURCE[0]}"
@@ -52,7 +54,8 @@ ultimaC4walker (c4walker) v${C4_VERSION}
 Chromatin-profiling workflow — ChIP-seq | CUT&RUN | CUT&Tag | ATAC-seq
 
 USAGE:
-  c4walker run     -c CONFIG -s SAMPLES [--run-single ID] [--dry-run]
+  c4walker run     -c CONFIG -s SAMPLES [--run-single ID] [--resume] [--dry-run]
+  c4walker report  -c CONFIG -s SAMPLES        rebuild MultiQC, summary, dashboard
   c4walker check   -c CONFIG -s SAMPLES        validate config + sample sheet
   c4walker version
   c4walker help
@@ -61,6 +64,8 @@ OPTIONS:
   -c, --config FILE    YAML config (see config/config.yaml)
   -s, --samples FILE   Tab-delimited sample sheet (see config/samples.tsv)
       --run-single ID  Process a single SAMPLE_ID (used by HPC job scripts)
+      --local          Run in this shell whatever run_mode says (used by HPC jobs)
+      --resume         Skip steps already completed with the same configuration
       --dry-run        Print every command instead of running it
   -h, --help           Show this help
 
@@ -69,39 +74,95 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# Sample-sheet validation. Columns (tab-delimited, header required):
+# Sample sheet. Columns (tab-delimited, header required):
 #   SAMPLE_ID  FASTQ1  FASTQ2  ASSAY  MARK  CONTROL_ID  LIBTYPE
 # ASSAY   ∈ CHIPSEQ | CUTRUN | CUTTAG | ATAC
 # LIBTYPE ∈ PE | SE
+#
+# load_samples normalises the sheet into ROWS: comments, blank lines and the
+# header removed, upper-case ASSAY/LIBTYPE, defaults filled in, and fields
+# separated by \037. (Tab is IFS whitespace: `read` would merge empty cells and
+# shift the columns after them.)
 # ---------------------------------------------------------------------------
+ROWS=""
+load_samples() {
+  [ -f "$1" ] || die "sample sheet not found: $1"
+  ROWS="$(awk -F'\t' '
+    { sub(/\r$/, "") }
+    $1 == "" || $1 == "SAMPLE_ID" || $1 ~ /^#/ { next }
+    { if ($3 == "") $3 = "-"
+      if ($5 == "") $5 = "NA"
+      if ($6 == "") $6 = "None"
+      printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\n", $1, $2, $3, toupper($4), $5, $6, toupper($7) }
+  ' "$1")"
+  [ -n "$ROWS" ] || die "no samples found in $1"
+}
+
+# row_field SAMPLE_ID COLUMN -> value from ROWS (empty if the sample is unknown)
+row_field() { printf '%s\n' "$ROWS" | awk -F'\037' -v s="$1" -v c="$2" '$1 == s { print $c; exit }'; }
+
+# is_control SAMPLE_ID — true if another sample names it as CONTROL_ID
+is_control() {
+  [ -n "$(printf '%s\n' "$ROWS" | awk -F'\037' -v s="$1" '$6 == s && $4 != "ATAC" { print "y"; exit }')" ]
+}
+
 validate_samples() {
-  local file="$1" n=0 errs=0 lineno=0
-  [ -f "$file" ] || die "sample sheet not found: $file"
-  while IFS=$'\t' read -r sid f1 f2 assay mark ctrl lib _rest || [ -n "${sid:-}" ]; do
-    lineno=$((lineno+1))
-    [ -z "${sid:-}" ] && continue
-    case "$sid" in SAMPLE_ID|\#*) continue ;; esac
+  local n=0 errs=0 dup sid f1 f2 assay mark ctrl lib v
+  bad_row() { log_err "$sid: $*"; errs=$((errs+1)); }
+
+  load_samples "$1"
+  dup="$(printf '%s\n' "$ROWS" | awk -F'\037' 'seen[$1]++ == 1 { printf "%s ", $1 }')"
+  [ -z "$dup" ] || { log_err "duplicate SAMPLE_ID: $dup"; errs=$((errs+1)); }
+
+  while IFS=$'\037' read -r sid f1 f2 assay mark ctrl lib; do
     n=$((n+1))
-    case "$(printf '%s' "${assay:-}" | tr '[:lower:]' '[:upper:]')" in
-      CHIPSEQ|CUTRUN|CUTTAG|ATAC) ;;
-      *) log_err "line $lineno ($sid): invalid ASSAY '${assay:-}'"; errs=$((errs+1)) ;;
+    case "$sid" in *[!A-Za-z0-9._-]*) bad_row "SAMPLE_ID may contain only letters, digits, '.', '_' and '-'" ;; esac
+    case "$assay" in CHIPSEQ|CUTRUN|CUTTAG|ATAC) ;; *) bad_row "invalid ASSAY '$assay'" ;; esac
+    for v in "$f1" "$f2" "$mark" "$ctrl"; do
+      if has_shell_meta "$v"; then bad_row "shell metacharacter in '$v'"; fi
+    done
+    [ -n "$f1" ] || bad_row "empty FASTQ1"
+    case "$lib" in
+      PE) [ "$f2" != "-" ] || bad_row "LIBTYPE is PE but FASTQ2 is empty" ;;
+      SE) [ "$f2" = "-" ]  || bad_row "LIBTYPE is SE but FASTQ2 is set" ;;
+      *)  bad_row "invalid LIBTYPE '$lib' (PE|SE)" ;;
     esac
-    case "$(printf '%s' "${lib:-}" | tr '[:lower:]' '[:upper:]')" in
-      PE|SE) ;;
-      *) log_err "line $lineno ($sid): invalid LIBTYPE '${lib:-}' (PE|SE)"; errs=$((errs+1)) ;;
-    esac
-    [ -n "${f1:-}" ] || { log_err "line $lineno ($sid): empty FASTQ1"; errs=$((errs+1)); }
-  done < "$file"
-  [ "$n" -gt 0 ] || die "no samples found in $file"
+    c4_has_control "$ctrl" || continue
+    if [ "$assay" = "ATAC" ]; then
+      log_warn "$sid: CONTROL_ID '$ctrl' is ignored (ATAC peaks never use a control)"
+      continue
+    fi
+    case "$ctrl" in *.bam) continue ;; esac
+    v="$(row_field "$ctrl" 7)"
+    if [ -z "$v" ]; then
+      bad_row "CONTROL_ID '$ctrl' is not a SAMPLE_ID of this sheet (nor a .bam path)"
+    elif [ "$v" != "$lib" ]; then
+      bad_row "control '$ctrl' is $v but the sample is $lib; both must have the same LIBTYPE"
+    elif c4_has_control "$(row_field "$ctrl" 6)"; then
+      bad_row "control '$ctrl' has a CONTROL_ID itself"
+    fi
+  done <<< "$ROWS"
+
   [ "$errs" -eq 0 ] || die "$errs sample-sheet error(s)"
   log_ok "sample sheet OK ($n sample(s))"
+}
+
+# missing_inputs -> one line per sample input that does not exist (only for
+# RUN_SINGLE_ID when that is set)
+missing_inputs() {
+  local sid f1 f2 assay mark ctrl lib f
+  while IFS=$'\037' read -r sid f1 f2 assay mark ctrl lib; do
+    [ -z "$RUN_SINGLE_ID" ] || [ "$RUN_SINGLE_ID" = "$sid" ] || continue
+    case "$ctrl" in *.bam) ;; *) ctrl="-" ;; esac
+    for f in "$f1" "$f2" "$ctrl"; do
+      [ "$f" = "-" ] || [ -f "$f" ] || printf '%s: %s\n' "$sid" "$f"
+    done
+  done <<< "$ROWS"
 }
 
 # ---------------------------------------------------------------------------
 process_sample() {
   local sid="$1" f1="$2" f2="$3" assay="$4" mark="$5" ctrl="$6" lib="$7"
-  assay="$(printf '%s' "$assay" | tr '[:lower:]' '[:upper:]')"
-  lib="$(printf '%s' "$lib" | tr '[:lower:]' '[:upper:]')"
 
   log_info "sample=$sid assay=$assay mark=$mark libtype=$lib control=$ctrl"
 
@@ -109,78 +170,105 @@ process_sample() {
   local p="$OUTDIR/peaks/$sid"  b="$OUTDIR/bigwig/$sid"
   mkdir -p "$a" "$q" "$p" "$b"
 
-  c4_fastqc "$f1" "$f2" "$lib" "$q"
+  local sorted="$a/${sid}.sorted.bam" final predup
+  final="$(c4_final_bam "$sid" "$a")"
+  predup="$(c4_predup_bam "$sid" "$a")"
 
-  local sorted="$a/${sid}.sorted.bam"
-  c4_align "$sid" "$f1" "$f2" "$lib" "$sorted"
+  # What the results of this sample depend on: tool version, sheet row, and every
+  # config value except the thread count.
+  C4_RERUN=0
+  C4_SIGNATURE="$C4_VERSION $({ printf '%s\n' "$*"; grep -vE '^[[:space:]]*(#|threads[[:space:]]*:|$)' "$CONFIG_YAML" || true; } | cksum)"
 
-  local final; final="$(c4_filter "$sid" "$sorted" "$a" "$q")"
-  [ "${DRYRUN:-0}" -eq 1 ] && final="$a/${sid}.filtered.nodup.bam"
-
-  c4_align_qc      "$sid" "$final" "$q"
-  c4_callpeak      "$sid" "$final" "$assay" "$mark" "$ctrl" "$lib" "$OUTDIR" "$p"
-  c4_frip          "$sid" "$final" "$p" "$q"
-  c4_bigwig        "$sid" "$final" "$assay" "$b"
-  c4_fragment_size "$sid" "$final" "$lib" "$q"
-  c4_preseq        "$sid" "$final" "$a" "$q"
-  c4_phantompeak   "$sid" "$final" "$lib" "$q"
+  c4_step "$sid" fastqc       c4_fastqc "$f1" "$f2" "$lib" "$q"
+  c4_step "$sid" align        c4_align "$sid" "$f1" "$f2" "$lib" "$sorted"
+  c4_step "$sid" raw_qc       c4_raw_qc "$sid" "$sorted" "$q"
+  c4_step "$sid" filter       c4_filter "$sid" "$sorted" "$a" "$q" "$lib"
+  c4_step "$sid" complexity   c4_complexity "$sid" "$predup" "$lib" "$q"
+  c4_step "$sid" cleanup      c4_filter_cleanup "$sid" "$a"
+  c4_step "$sid" align_qc     c4_align_qc "$sid" "$final" "$q"
+  c4_step "$sid" peaks        c4_callpeak "$sid" "$final" "$assay" "$mark" "$ctrl" "$lib" "$OUTDIR" "$p"
+  c4_step "$sid" frip         c4_frip "$sid" "$final" "$p" "$q" "$mark"
+  c4_step "$sid" bigwig       c4_bigwig "$sid" "$final" "$assay" "$b" "$lib"
+  c4_step "$sid" fragments    c4_fragment_size "$sid" "$final" "$lib" "$q"
+  c4_step "$sid" tss          c4_tss "$sid" "$final" "$q"
+  c4_step "$sid" phantompeak  c4_phantompeak "$sid" "$final" "$lib" "$q" "$assay"
 
   log_ok "sample completed: $sid"
 }
 
 # ---------------------------------------------------------------------------
+# iterate_samples MODE — controls first, so that a control's BAM (or job id)
+# exists when the samples using it are reached, whatever the order of the sheet.
 iterate_samples() {
-  local mode="$1"
-  while IFS=$'\t' read -r sid f1 f2 assay mark ctrl lib _rest || [ -n "${sid:-}" ]; do
-    [ -z "${sid:-}" ] && continue
-    case "$sid" in SAMPLE_ID|\#*) continue ;; esac
-    [ -n "$RUN_SINGLE_ID" ] && [ "$RUN_SINGLE_ID" != "$sid" ] && continue
-    : "${f2:=-}" "${ctrl:=None}"
-    case "$mode" in
-      local) process_sample "$sid" "$f1" "$f2" "$assay" "$mark" "$ctrl" "$lib" ;;
-      slurm) c4_submit_slurm "$sid" ;;
-      pbs)   c4_submit_pbs   "$sid" ;;
-    esac
-  done < "$SAMPLES"
+  local mode="$1" pass sid f1 f2 assay mark ctrl lib
+  for pass in controls others; do
+    # The sheet is read on fd 3: tools must not consume it through stdin.
+    while IFS=$'\037' read -r sid f1 f2 assay mark ctrl lib <&3; do
+      if [ -n "$RUN_SINGLE_ID" ] && [ "$RUN_SINGLE_ID" != "$sid" ]; then continue; fi
+      if is_control "$sid"; then [ "$pass" = controls ] || continue
+      else [ "$pass" = others ] || continue; fi
+      case "$mode" in
+        local)     process_sample "$sid" "$f1" "$f2" "$assay" "$mark" "$ctrl" "$lib" ;;
+        slurm|pbs) c4_submit_sample "$mode" "$sid" "$ctrl" "$assay" ;;
+      esac
+    done 3<<< "$ROWS"
+  done
 }
 
 # ---------------------------------------------------------------------------
-cmd_run() {
+absolute_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac; }
+
+setup_run() {
   validate_samples "$SAMPLES"
   load_yaml_config "$CONFIG_YAML"
-
   RUN_MODE="$(cfg RUN_MODE local)"
-  OUTDIR="$(cfg OUTDIR ./c4walker_out)"
+  [ "$FORCE_LOCAL" -eq 1 ] && RUN_MODE=local
+  OUTDIR="$(absolute_path "$(cfg OUTDIR ./c4walker_out)")"
+  # Job scripts may start in another directory.
+  CONFIG_YAML="$(absolute_path "$CONFIG_YAML")"
+  SAMPLES="$(absolute_path "$SAMPLES")"
   export OUTDIR CONFIG_YAML SAMPLES RUN_SINGLE_ID C4_SELF
+}
+
+cmd_run() {
+  local missing
+  setup_run
+  case "$RUN_MODE" in local|slurm|pbs) ;; *) die "run_mode must be local|slurm|pbs (got '$RUN_MODE')" ;; esac
+  if [ -n "$RUN_SINGLE_ID" ] && [ -z "$(row_field "$RUN_SINGLE_ID" 1)" ]; then
+    die "--run-single: no sample '$RUN_SINGLE_ID' in $SAMPLES"
+  fi
+  if [ "$DRYRUN" -ne 1 ]; then
+    missing="$(missing_inputs)"
+    [ -z "$missing" ] || die "input file(s) not found:
+$missing"
+  fi
 
   mkdir -p "$OUTDIR" "$OUTDIR/logs" "$OUTDIR/align" "$OUTDIR/qc" \
            "$OUTDIR/peaks" "$OUTDIR/bigwig"
 
-  # Validate the mandatory tools (skipped automatically under --dry-run).
-  require_tool bwa      "$(cfg BWA bwa)"
-  require_tool samtools "$(cfg SAMTOOLS samtools)"
-  require_tool bedtools "$(cfg BEDTOOLS bedtools)"
-  require_tool "macs (macs3/macs2)" "$(c4_macs_bin)"
-  require_tool fastqc   "$(cfg FASTQC fastqc)"
-
   log_info "project=$(cfg PROJECT_NAME c4walker) mode=$RUN_MODE outdir=$OUTDIR threads=$(cfg THREADS 4)"
 
-  case "$RUN_MODE" in
-    local)
-      iterate_samples local
-      [ -z "$RUN_SINGLE_ID" ] && c4_multiqc "$OUTDIR"
-      ;;
-    slurm) iterate_samples slurm ;;
-    pbs)   iterate_samples pbs ;;
-    *)     die "run_mode must be local|slurm|pbs (got '$RUN_MODE')" ;;
-  esac
+  if [ "$RUN_MODE" = local ]; then
+    # Validate the mandatory tools (skipped automatically under --dry-run). In
+    # the HPC modes the jobs do this on the compute node.
+    require_tool bwa      "$(cfg BWA bwa)"
+    require_tool samtools "$(cfg SAMTOOLS samtools)"
+    require_tool bedtools "$(cfg BEDTOOLS bedtools)"
+    require_tool "macs (macs3/macs2)" "$(c4_macs_bin)"
+    require_tool fastqc   "$(cfg FASTQC fastqc)"
+    iterate_samples local
+    if [ -z "$RUN_SINGLE_ID" ]; then c4_reports "$OUTDIR" "$SAMPLES"; fi
+  else
+    iterate_samples "$RUN_MODE"
+    if [ -z "$RUN_SINGLE_ID" ]; then c4_submit_report "$RUN_MODE"; fi
+  fi
   log_ok "pipeline finished (mode=$RUN_MODE)"
 }
 
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
-CONFIG_YAML=""; SAMPLES=""; RUN_SINGLE_ID=""; DRYRUN=0
+CONFIG_YAML=""; SAMPLES=""; RUN_SINGLE_ID=""; DRYRUN=0; RESUME=0; FORCE_LOCAL=0
 SUBCMD="${1:-help}"; shift || true
 
 while [ $# -gt 0 ]; do
@@ -188,25 +276,36 @@ while [ $# -gt 0 ]; do
     -c|--config)   CONFIG_YAML="${2:?}"; shift 2 ;;
     -s|--samples)  SAMPLES="${2:?}"; shift 2 ;;
     --run-single)  RUN_SINGLE_ID="${2:?}"; shift 2 ;;
+    --local)       FORCE_LOCAL=1; shift ;;
+    --resume)      RESUME=1; shift ;;
     --dry-run)     DRYRUN=1; shift ;;
     -h|--help)     usage; exit 0 ;;
     *)             die "unknown argument: $1" ;;
   esac
 done
-export DRYRUN
+export DRYRUN RESUME C4_VERSION LIBDIR
 
 case "$SUBCMD" in
-  run)
-    [ -n "$CONFIG_YAML" ] || die "run requires -c CONFIG"
-    [ -n "$SAMPLES" ]     || die "run requires -s SAMPLES"
-    cmd_run
+  run|report|check)
+    [ -n "$CONFIG_YAML" ] || die "$SUBCMD requires -c CONFIG"
+    [ -n "$SAMPLES" ]     || die "$SUBCMD requires -s SAMPLES"
+    ;;
+esac
+
+case "$SUBCMD" in
+  run) cmd_run ;;
+  report)
+    setup_run
+    [ "$DRYRUN" -eq 1 ] || [ -d "$OUTDIR/qc" ] || die "no results in $OUTDIR; run the pipeline first"
+    c4_reports "$OUTDIR" "$SAMPLES"
     ;;
   check)
-    [ -n "$SAMPLES" ]     || die "check requires -s SAMPLES"
-    [ -n "$CONFIG_YAML" ] || die "check requires -c CONFIG"
     validate_samples "$SAMPLES"
     load_yaml_config "$CONFIG_YAML"
     log_ok "config loaded: project=$(cfg PROJECT_NAME c4walker) genome_size=$(cfg GENOME_SIZE hs)"
+    missing="$(missing_inputs)"
+    [ -z "$missing" ] || log_warn "input file(s) not found:
+$missing"
     ;;
   version|--version|-V) echo "ultimaC4walker (c4walker) v${C4_VERSION}" ;;
   help|--help|-h)       usage ;;

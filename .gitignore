@@ -30,3 +30,9 @@ AGENTS.md
 
 # macOS
 .DS_Store
+
+# Python
+__pycache__/
+
+# macOS metadata on network volumes
+._*
