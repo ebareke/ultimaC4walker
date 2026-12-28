@@ -60,7 +60,7 @@ mixing outputs of the two versions.
 - Config keys `bwa_opts`, `tss_bed`, `keep_intermediates`, `macs_bdg`,
   `atac_peak_input`, `cuttag_peak_input`, `se_extsize`, `picard_java_opts`,
   `phantompeak_reads`; `CONTROL_ID` may be the path of a filtered BAM.
-- Nextflow `native` profile and `--engine_config`.
+- Nextflow `standalone` profile and `--engine_config`.
 - Tests with the real tools on synthetic data of known composition, for the engine
   and for Nextflow, run in CI.
 

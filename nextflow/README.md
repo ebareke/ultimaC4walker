@@ -41,7 +41,7 @@ nextflow run nextflow/main.nf \
 Provide `--bwa_index` (the index directory, or a quoted glob such as
 `"idx/genome.fa.*"`) to reuse a pre-built index and skip the `BWA_INDEX` step. Swap `-profile docker` for `singularity` / `apptainer` on HPC.
 
-`-profile native` uses the tools already on `PATH`; `-profile conda` builds the
+`-profile standalone` uses the tools already on `PATH`; `-profile conda` builds the
 environment of `environment.yml`. Both take `c4walker` from this checkout.
 
 ## Built-in test

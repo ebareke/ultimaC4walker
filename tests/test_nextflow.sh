@@ -2,7 +2,7 @@
 # ===========================================================================
 # tests/test_nextflow.sh — runs the Nextflow route with the real tools
 #
-# Uses the synthetic libraries of tests/make_test_data.py and `-profile native`
+# Uses the synthetic libraries of tests/make_test_data.py and `-profile standalone`
 # (tools on PATH, no container). Checks what a -stub run cannot: controls reach
 # MACS, single-end samples stay single-end, the last step finds its outputs.
 # `C4_TEST_DIR` keeps the outputs in that directory.
@@ -37,7 +37,7 @@ EOF
 
 echo "== c4walker Nextflow test =="
 cd "$W" || exit 1
-nextflow -c small.config run "$HERE/../nextflow/main.nf" -profile native -ansi-log false \
+nextflow -c small.config run "$HERE/../nextflow/main.nf" -profile standalone -ansi-log false \
   --samplesheet samples.csv --fasta "$D/ref.fa" --blacklist "$D/blacklist.bed" \
   --genome_size 500000 --engine_config engine.yaml --outdir "$W/results" > "$W/nf.log" 2>&1
 rc=$?
