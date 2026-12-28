@@ -191,11 +191,14 @@ def fmt(value, kind):
     return str(value)
 
 
-def table_html(head, rows, numeric_from=1):
+def table_html(head, rows):
+    """Columns that hold only numbers (or empty/NA cells) are right-aligned."""
     e = html.escape
-    h = "".join('<th scope="col"%s>%s</th>' % (' class="n"' if i >= numeric_from else "", e(c)) for i, c in enumerate(head))
+    num = [i > 0 and all(re.match(r"(-?[\d,]*\.?\d+|NA|)$", r[i]) for r in rows if i < len(r))
+           and any(i < len(r) and r[i] not in ("", "NA") for r in rows) for i in range(max(map(len, [head] + rows)))]
+    h = "".join('<th scope="col"%s>%s</th>' % (' class="n"' if num[i] else "", e(c)) for i, c in enumerate(head))
     b = "".join("<tr>" + "".join(
-        ('<th scope="row">%s</th>' if i == 0 else '<td class="n">%s</td>' if i >= numeric_from else "<td>%s</td>") % e(c)
+        ('<th scope="row">%s</th>' if i == 0 else '<td class="n">%s</td>' if num[i] else "<td>%s</td>") % e(c)
         for i, c in enumerate(r)) + "</tr>" for r in rows)
     return '<div class="scroll"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (h, b)
 
@@ -248,7 +251,7 @@ def main():
         "@TITLE@": html.escape(a.title),
         "@META@": html.escape("%d samples. c4walker %s. Report written %s." % (
             len(samples), a.version, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))),
-        "@TABLE@": table_html(head, rows, 4),
+        "@TABLE@": table_html(head, rows),
         "@DEFS@": "".join("<dt>%s</dt><dd>%s</dd>" % (html.escape(h), html.escape(d)) for _, h, d, _ in METRICS),
         "@EXTRA@": extras,
         "@DATA@": json.dumps(js).replace("</", "<\\/"),

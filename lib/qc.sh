@@ -37,7 +37,8 @@ c4_align_qc() {
   threads="$(cfg THREADS 4)"
   run_cmd "$samtools idxstats '$final_bam' > '$qc_dir/${sample_id}.idxstats.txt'"
   run_cmd "$samtools flagstat -@ $threads '$final_bam' > '$qc_dir/${sample_id}.flagstat.txt'"
-  run_cmd "$samtools stats -@ $threads '$final_bam' > '$qc_dir/${sample_id}.stats.txt'"
+  # -m 1: without it the insert-size histogram omits the longest 1% of pairs.
+  run_cmd "$samtools stats -m 1 -@ $threads '$final_bam' >'$qc_dir/${sample_id}.stats.txt'"
 }
 
 # c4_complexity SAMPLE_ID PREDUP_BAM LIBTYPE QC_DIR

@@ -78,6 +78,7 @@ B="$O/align/atac/atac.filtered.nodup.bam"
 check "ATAC: no chrM read left"                 "$(samtools view -c "$B" chrM) == 0"
 check "ATAC: no unpaired or improper read left" "$(samtools view -c -f 2 -F 3852 "$B") == $N"
 check "ATAC: read 1 count equals read 2 count"  "$(samtools view -c -f 64 "$B") == $(samtools view -c -f 128 "$B")"
+check "ATAC: fragment histogram holds every pair" "2 * $(awk -F'\t' '$1=="IS" { n+=$3 } END { print n+0 }' "$O/qc/atac/atac.stats.txt") == $N"
 
 check "CUT&Tag: H3K4me1 gives broad peaks in all windows" "$(hits cuttag broadPeak) == 18"
 
